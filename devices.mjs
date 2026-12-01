@@ -7,12 +7,14 @@ import { sha256Hex, safeEqual } from './security.mjs';
 import { requireUser } from './auth.mjs';
 
 const DEFAULT_NAME = 'Mon écran';
+// une nouvelle clé ne remplace l'ancienne que si celle-ci n'a pas été vue depuis ce délai
+export const KEY_REPLACE_DELAY_MS = 10 * 60 * 1000;
 
 /** Accès base utilisé par le relais WebSocket. */
 export function createDeviceStore(db) {
   return {
     async get(id) {
-      const { rows } = await db.query('select id, key_hash, owner_id from devices where id = $1', [id]);
+      const { rows } = await db.query('select id, key_hash, owner_id, last_seen from devices where id = $1', [id]);
       return rows[0] || null;
     },
     /** Premier contact : enregistre la clé (ne fait rien si l'écran existe déjà). */
@@ -30,14 +32,22 @@ export function createDeviceStore(db) {
         [id, version ?? null]
       );
     },
-    /** Écran réinitialisé (nouvelle clé) : remplacé seulement s'il n'est lié à personne. */
-    async replaceKey(id, keyHash, version) {
+    /**
+     * Écran réinitialisé (nouvelle clé) : remplacée seulement si l'écran n'est lié à personne
+     * et que l'ancienne clé n'a pas été vue depuis KEY_REPLACE_DELAY_MS.
+     */
+    async replaceKey(id, oldKeyHash, keyHash, version) {
       const r = await db.query(
-        `update devices set key_hash = $2, last_seen = now(), version = coalesce($3, version)
-         where id = $1 and owner_id is null`,
-        [id, keyHash, version ?? null]
+        `update devices set key_hash = $3, last_seen = now(), version = coalesce($4, version)
+         where id = $1 and key_hash = $2 and owner_id is null and (last_seen is null or last_seen < $5)`,
+        [id, oldKeyHash, keyHash, version ?? null, new Date(Date.now() - KEY_REPLACE_DELAY_MS)]
       );
       return r.rowCount > 0;
+    },
+    /** Version des jetons d'un compte (null si le compte n'existe plus). */
+    async tokenVersion(userId) {
+      const { rows } = await db.query('select token_version from users where id = $1', [userId]);
+      return rows[0] ? Number(rows[0].token_version) || 0 : null;
     }
   };
 }
@@ -91,6 +101,10 @@ export function createDevicesRouter(ctx) {
     if (!dev) throw apiError(404, 'unknown_device');
     if (!safeEqual(sha256Hex(key), dev.key_hash)) throw apiError(403, 'bad_key');
     if (dev.owner_id && dev.owner_id !== req.user.id) throw apiError(409, 'owned_by_other');
+    // preuve de présence : l'écran doit être connecté au relais avec cette clé à cet instant
+    if (dev.owner_id !== req.user.id && !relay.hasScreenWithKey(code, dev.key_hash)) {
+      throw apiError(503, 'device_offline');
+    }
 
     // mise à jour conditionnelle : évite qu'un autre compte le prenne au même instant
     const { rows: [row] } = await db.query(

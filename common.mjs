@@ -33,6 +33,7 @@ export const MESSAGES = {
   unknown_device: "Cet écran ne s'est encore jamais connecté. Allume-le, vérifie son Wi-Fi puis réessaie.",
   bad_key: "Ce QR code ne correspond pas à l'écran. Rescanne le QR affiché sur l'écran.",
   owned_by_other: 'Cet écran est déjà associé à un autre compte.',
+  device_offline: "L'écran n'est pas connecté. Vérifie qu'il est allumé et relié au Wi-Fi (le QR doit être affiché), puis réessaie.",
   device_not_found: 'Écran introuvable.',
   bad_name: 'Nom invalide (1 à 40 caractères).'
 };

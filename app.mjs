@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * options :
  *  db           — objet { query(text, params) } (pg.Pool) ou null
  *  jwtSecret    — secret des jetons ; sans db ET jwtSecret, l'API est coupée (503) et le relais est en mode transition
- *  googleClientId, mailer, fetchImpl, firmwareDir, trustProxy, log
+ *  googleClientId, mailer, fetchImpl, firmwareDir, trustProxy, rateLimitMax (essais / 15 min / IP), log
  */
 export function createApp(options = {}) {
   const {
@@ -28,6 +28,7 @@ export function createApp(options = {}) {
     fetchImpl = globalThis.fetch,
     firmwareDir = path.join(__dirname, 'firmware'),
     trustProxy = 1,
+    rateLimitMax = 10,
     log = console
   } = options;
 
@@ -54,7 +55,7 @@ export function createApp(options = {}) {
 
   if (apiEnabled) {
     // 10 essais / 15 min / IP sur les routes sensibles
-    const limiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+    const limiter = createRateLimiter({ max: rateLimitMax, windowMs: 15 * 60 * 1000 });
     closers.push(() => limiter.stop());
     const ctx = {
       db, jwtSecret, googleClientId, mailer, fetchImpl, log, limiter, relay,

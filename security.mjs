@@ -91,8 +91,13 @@ export function verifyJwt(token, secret) {
   return payload;
 }
 
-/** Jeton de session d'un utilisateur : valable 180 jours. */
-export function issueUserToken(userId, secret) {
+/** Jeton de session d'un utilisateur : valable 180 jours ; tv = version des jetons du compte. */
+export function issueUserToken(userId, tokenVersion, secret) {
   const iat = Math.floor(Date.now() / 1000);
-  return signJwt({ sub: userId, iat, exp: iat + 180 * 24 * 3600 }, secret);
+  return signJwt({ sub: userId, tv: tokenVersion ?? 0, iat, exp: iat + 180 * 24 * 3600 }, secret);
+}
+
+/** Le jeton n'a pas été révoqué (sa version correspond à celle du compte). */
+export function tokenVersionMatches(payload, user) {
+  return !!payload && !!user && (Number(payload.tv) || 0) === (Number(user.token_version) || 0);
 }

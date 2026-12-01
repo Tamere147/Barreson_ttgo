@@ -28,9 +28,9 @@ export function fakeMailer() {
   return { sent, async sendResetCode(to, code) { sent.push({ to, code }); } };
 }
 
-/** Démarre un serveur de test. options : { withDb, mailer, fetchImpl, googleClientId } */
+/** Démarre un serveur de test. options : { withDb, mailer, fetchImpl, googleClientId, rateLimitMax } */
 export async function startServer(options = {}) {
-  const { withDb = true, mailer = fakeMailer(), fetchImpl, googleClientId = GOOGLE_CLIENT_ID } = options;
+  const { withDb = true, mailer = fakeMailer(), fetchImpl, googleClientId = GOOGLE_CLIENT_ID, rateLimitMax } = options;
   const db = withDb ? await memoryDb() : null;
   const inst = createApp({
     db,
@@ -38,6 +38,7 @@ export async function startServer(options = {}) {
     mailer,
     fetchImpl,
     googleClientId,
+    rateLimitMax,
     log: quiet
   });
   await new Promise((r) => inst.server.listen(0, '127.0.0.1', r));

@@ -10,7 +10,8 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "node test/integration-neon.mjs"
   },
   "dependencies": {
     "express": "^4.22.1",

@@ -4,7 +4,9 @@ import express from 'express';
 import {
   apiError, asyncRoute, limitByIp, createRateLimiter, normalizeEmail, isStrongEnough, iso
 } from './common.mjs';
-import { hashPassword, verifyPassword, issueUserToken, verifyJwt, sha256Hex, safeEqual } from './security.mjs';
+import {
+  hashPassword, verifyPassword, issueUserToken, verifyJwt, tokenVersionMatches, sha256Hex, safeEqual
+} from './security.mjs';
 import { isUniqueViolation } from './db.mjs';
 import { verifyGoogleIdToken } from './google.mjs';
 
@@ -29,7 +31,8 @@ export function requireUser(ctx) {
     const payload = m ? verifyJwt(m[1].trim(), ctx.jwtSecret) : null;
     if (!payload) throw apiError(401, 'unauthorized');
     const { rows } = await ctx.db.query('select * from users where id = $1', [payload.sub]);
-    if (!rows[0]) throw apiError(401, 'unauthorized');
+    // compte supprimé ou jetons révoqués (reset, logout-all)
+    if (!rows[0] || !tokenVersionMatches(payload, rows[0])) throw apiError(401, 'unauthorized');
     req.user = rows[0];
     next();
   });
@@ -47,7 +50,7 @@ export function createAuthRouter(ctx) {
   const forgotPerEmail = createRateLimiter({ max: 3, windowMs: 60 * 60 * 1000 });
   ctx.onClose?.(() => forgotPerEmail.stop());
 
-  const session = (user) => ({ token: issueUserToken(user.id, jwtSecret), user: publicUser(user) });
+  const session = (user) => ({ token: issueUserToken(user.id, user.token_version, jwtSecret), user: publicUser(user) });
 
   // Inscription e-mail + mot de passe
   router.post('/auth/signup', limit('signup'), asyncRoute(async (req, res) => {
@@ -174,13 +177,22 @@ export function createAuthRouter(ctx) {
     const del = await db.query('delete from reset_codes where user_id = $1 and code_hash = $2', [user.id, rc.code_hash]);
     if (del.rowCount === 0) throw apiError(400, 'bad_code');
     const hash = await hashPassword(req.body.password);
+    // nouveau mot de passe : toutes les anciennes sessions sont révoquées
     const { rows: [updated] } = await db.query(
-      'update users set password_hash = $1 where id = $2 returning *', [hash, user.id]
+      'update users set password_hash = $1, token_version = token_version + 1 where id = $2 returning *', [hash, user.id]
     );
+    ctx.relay?.onTokensRevoked(user.id);
     res.json(session(updated));
   }));
 
   const auth = requireUser(ctx);
+
+  // Déconnecte tous les appareils : révoque tous les jetons du compte (y compris celui utilisé ici)
+  router.post('/auth/logout-all', auth, asyncRoute(async (req, res) => {
+    await db.query('update users set token_version = token_version + 1 where id = $1', [req.user.id]);
+    ctx.relay?.onTokensRevoked(req.user.id);
+    res.status(204).end();
+  }));
 
   router.get('/me', auth, (req, res) => {
     res.json({ user: publicUser(req.user) });

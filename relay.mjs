@@ -108,19 +108,35 @@ export function createRelay({ store, verifyToken, log = console }) {
       await store.touch(id, version);
       return { ok: true, keyHash };
     }
-    // clé différente : écran réinitialisé ? accepté seulement s'il n'est lié à personne
-    if (!dev.owner_id && await store.replaceKey(id, keyHash, version)) {
+    // clé différente : écran réinitialisé ? accepté seulement s'il n'est lié à personne,
+    // qu'aucun écran n'est connecté avec l'ancienne clé et que celle-ci n'a pas été vue depuis 10 min
+    // (sinon n'importe qui connaissant le code pourrait imposer sa clé puis s'approprier l'écran)
+    if (!dev.owner_id && !hasScreenWithKey(id, dev.key_hash) &&
+        await store.replaceKey(id, dev.key_hash, keyHash, version)) {
       log.log(`🔑 Nouvelle clé enregistrée pour l'écran ${id} (non lié)`);
       return { ok: true, keyHash };
     }
     return { ok: false, code: CLOSE_BAD_KEY };
   }
 
+  /** Un écran est-il connecté avec cette clé (empreinte) ? */
+  function hasScreenWithKey(id, keyHash) {
+    const r = rooms.get(id);
+    if (!r || !keyHash) return false;
+    for (const ws of r.ttgos) if (ws.readyState === 1 && ws.keyHash === keyHash) return true;
+    return false;
+  }
+
   /** Téléphone : renvoie { ok, userId } ou { ok:false, code }. */
   async function authPhone(id, token) {
     const payload = token ? verifyToken(token) : null;
-    const userId = payload ? payload.sub : null;
-    if (!store) return { ok: true, userId };
+    if (!store) return { ok: true, userId: payload ? payload.sub : null };
+    // jeton révoqué (reset, logout-all) ou compte supprimé → considéré comme absent
+    let userId = null;
+    if (payload) {
+      const tv = await store.tokenVersion(payload.sub);
+      if (tv !== null && (Number(payload.tv) || 0) === tv) userId = payload.sub;
+    }
     const dev = await store.get(id);
     if (dev && dev.owner_id && userId !== dev.owner_id) return { ok: false, code: CLOSE_BAD_TOKEN };
     return { ok: true, userId };
@@ -260,6 +276,13 @@ export function createRelay({ store, verifyToken, log = console }) {
     }
   }
 
+  /** Jetons d'un compte révoqués : on coupe ses téléphones connectés. */
+  function onTokensRevoked(userId) {
+    for (const r of rooms.values()) {
+      for (const ws of r.phones) if (ws.userId === userId) ws.close(CLOSE_BAD_TOKEN, 'jeton revoque');
+    }
+  }
+
   // Ping toutes les 20 s : garde la connexion ouverte derrière Koyeb et coupe les morts
   const pingTimer = setInterval(() => {
     for (const ws of wss.clients) {
@@ -286,7 +309,9 @@ export function createRelay({ store, verifyToken, log = console }) {
     statusHandler,
     statusOf,
     isOnline,
+    hasScreenWithKey,
     onDeviceClaimed,
+    onTokensRevoked,
     close() {
       clearInterval(pingTimer);
       clearInterval(sweepTimer);

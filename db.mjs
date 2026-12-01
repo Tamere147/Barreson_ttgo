@@ -25,7 +25,9 @@ export const SCHEMA = [
     expires_at timestamptz not null,
     attempts int not null default 0
   )`,
-  `create index if not exists devices_owner_idx on devices (owner_id)`
+  `create index if not exists devices_owner_idx on devices (owner_id)`,
+  // migration douce : version des jetons (incrémentée = toutes les sessions révoquées)
+  `alter table users add column if not exists token_version int not null default 0`
 ];
 
 /** Pool de connexions à partir de DATABASE_URL. */

@@ -3,6 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, signup, newScreen, nextMessage, waitClose } from './helpers.mjs';
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const screenPath = (s, key = s.key, v = '1.2.0') =>
   `/ws/ttgo?deviceId=${s.code}${key ? `&key=${key}` : ''}${v ? `&v=${v}` : ''}`;
 
@@ -82,13 +83,81 @@ describe('association par QR (claim)', () => {
 describe('relais WebSocket', () => {
   let srv, alice, bob;
   before(async () => {
-    srv = await startServer();
+    srv = await startServer({ rateLimitMax: 100 }); // beaucoup de claims depuis la même IP
     alice = await signup(srv, 'ra');
     bob = await signup(srv, 'rb');
   });
   after(async () => { await srv.close(); });
 
   const claim = (u, s) => srv.api('POST', '/api/devices/claim', { token: u.token, body: { code: s.code, key: s.key } });
+  const setLastSeen = (id, minutesAgo) =>
+    srv.db.query('update devices set last_seen = $1 where id = $2', [new Date(Date.now() - minutesAgo * 60_000), id]);
+
+  test('claim : écran hors ligne → 503 device_offline', async () => {
+    const s = newScreen();
+    const c = await srv.connect(screenPath(s));
+    c.ws.close();
+    await sleep(150);
+    const r = await claim(alice, s);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.error, 'device_offline');
+    assert.match(r.body.message, /connecté/);
+    // reconnecté avec la bonne clé → OK
+    const again = await srv.connect(screenPath(s));
+    assert.equal((await claim(alice, s)).status, 200);
+    again.ws.close();
+  });
+
+  test('claim : un écran connecté avec une autre clé ne suffit pas', async () => {
+    const s = newScreen();
+    const first = await srv.connect(screenPath(s));
+    first.ws.close();
+    await sleep(150);
+    // un tiers se connecte sans clé (accepté : écran non lié) mais ne prouve rien
+    const intrus = await srv.connect(screenPath(s, null));
+    assert.equal(intrus.code, null);
+    const r = await claim(alice, s);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.error, 'device_offline');
+  });
+
+  test('révocation : logout-all et reset coupent les jetons (API et WebSocket)', async () => {
+    const u = await signup(srv, 'revoc');
+    const s = newScreen();
+    const screen = await srv.connect(screenPath(s));
+    assert.equal((await claim(u, s)).status, 200);
+    const phone = await srv.connect(`/ws/phone?deviceId=${s.code}&token=${u.token}`);
+    assert.equal(phone.code, null);
+
+    const closed = waitClose(phone.ws);
+    let r = await srv.api('POST', '/api/auth/logout-all', { token: u.token });
+    assert.equal(r.status, 204);
+    assert.equal(await closed, 4001); // téléphone connecté coupé
+    r = await srv.api('GET', '/api/me', { token: u.token });
+    assert.equal(r.status, 401);
+    let c = await srv.connect(`/ws/phone?deviceId=${s.code}&token=${u.token}`);
+    assert.equal(c.code, 4001); // ancien jeton refusé au relais
+
+    r = await srv.api('POST', '/api/auth/login', { body: { email: u.email, password: u.password } });
+    assert.equal(r.status, 200);
+    const fresh = r.body.token;
+    assert.equal((await srv.api('GET', '/api/me', { token: fresh })).status, 200);
+    c = await srv.connect(`/ws/phone?deviceId=${s.code}&token=${fresh}`);
+    assert.equal(c.code, null);
+    c.ws.close();
+
+    // reset du mot de passe : révoque aussi les jetons existants
+    await srv.api('POST', '/api/auth/forgot', { body: { email: u.email } });
+    await sleep(20);
+    const code = srv.mailer.sent.at(-1).code;
+    r = await srv.api('POST', '/api/auth/reset', { body: { email: u.email, code, password: 'apres-reset-123' } });
+    assert.equal(r.status, 200);
+    assert.equal((await srv.api('GET', '/api/me', { token: fresh })).status, 401);
+    assert.equal((await srv.api('GET', '/api/me', { token: r.body.token })).status, 200);
+    c = await srv.connect(`/ws/phone?deviceId=${s.code}&token=${fresh}`);
+    assert.equal(c.code, 4001);
+    screen.ws.close();
+  });
 
   test('écran avec clé : première fois, même clé, autre clé (non lié puis lié)', async () => {
     const s = newScreen();
@@ -103,19 +172,30 @@ describe('relais WebSocket', () => {
     assert.equal(c.code, null);
     ({ rows } = await srv.db.query('select version from devices where id = $1', [s.code]));
     assert.equal(rows[0].version, '1.3.0');
-    c.ws.close();
+    const old = c.ws;
 
-    // non lié + autre clé : écran réinitialisé → la nouvelle clé remplace l'ancienne
+    // non lié + autre clé pendant que l'ancienne clé est connectée → refus
     const newKey = 'a'.repeat(32);
     c = await srv.connect(screenPath(s, newKey));
+    assert.equal(c.code, 4003);
+    old.close();
+    await sleep(150);
+    // ancienne clé déconnectée mais vue il y a moins de 10 min → refus
+    c = await srv.connect(screenPath(s, newKey));
+    assert.equal(c.code, 4003);
+    // ancienne clé absente depuis plus de 10 min → la nouvelle clé remplace l'ancienne (écran réinitialisé)
+    await setLastSeen(s.code, 11);
+    c = await srv.connect(screenPath(s, newKey));
     assert.equal(c.code, null);
-    c.ws.close();
     let r = await claim(alice, s);
     assert.equal(r.status, 403); // l'ancienne clé ne vaut plus rien
     r = await claim(alice, { code: s.code, key: newKey });
     assert.equal(r.status, 200);
+    c.ws.close();
+    await sleep(150);
 
-    // lié + autre clé → refus 4003 ; lié + bonne clé → OK
+    // lié + autre clé → refus 4003 (même si l'écran est absent depuis longtemps) ; lié + bonne clé → OK
+    await setLastSeen(s.code, 60);
     c = await srv.connect(screenPath(s, 'b'.repeat(32)));
     assert.equal(c.code, 4003);
     c = await srv.connect(screenPath(s, newKey));
