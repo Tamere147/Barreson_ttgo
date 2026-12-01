@@ -10,7 +10,7 @@ const rooms = new Map(); // deviceId -> { ttgos: Set, phones: Set }
 function room(id) {
   let r = rooms.get(id);
   if (!r) {
-    r = { ttgos: new Set(), phones: new Set(), msgs: 0, relayed: 0, last: 0, lastType: '' };
+    r = { ttgos: new Set(), phones: new Set(), msgs: 0, relayed: 0, last: 0, lastType: '', ttgoConnexions: 0, diag: null, diagAt: 0, crashs: [] };
     rooms.set(id, r);
   }
   return r;
@@ -34,7 +34,11 @@ export function attachPhoneRelay(server) {
         messagesRecusDuTel: r ? r.msgs : 0,
         messagesEnvoyesAuTtgo: r ? r.relayed : 0,
         dernierMessageIlYaSec: r && r.last ? Math.round((Date.now() - r.last) / 1000) : null,
-        dernierType: r ? r.lastType : ''
+        dernierType: r ? r.lastType : '',
+        connexionsTtgo: r ? r.ttgoConnexions : 0,
+        diagTtgo: r ? r.diag : null,
+        diagIlYaSec: r && r.diagAt ? Math.round((Date.now() - r.diagAt) / 1000) : null,
+        demarragesTtgo: r ? r.crashs : []
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body, null, 2));
@@ -76,7 +80,22 @@ function onConnection(ws, role, deviceId) {
 
   if (role === 'ttgo') {
     r.ttgos.add(ws);
+    r.ttgoConnexions++;
     console.log(`📟 TTGO connecté (${deviceId}) — ${r.ttgos.size} écran(s)`);
+    // 🩺 rapport du TTGO (texte JSON) : version, RAM, cause du dernier redémarrage, plantage
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      const txt = data.toString().slice(0, 2000);
+      let d;
+      try { d = JSON.parse(txt); } catch { d = { brut: txt }; }
+      r.diag = d;
+      r.diagAt = Date.now();
+      if (d && d.boot) {
+        r.crashs.unshift({ le: new Date().toISOString(), version: d.v, reset: d.reset, avantReset: d.avantReset, crash: d.crash });
+        r.crashs = r.crashs.slice(0, 10);
+        console.log(`🩺 TTGO ${deviceId} démarré : ${d.reset}${d.crash ? ' — ' + d.crash : ''}`);
+      }
+    });
     ws.on('close', () => {
       r.ttgos.delete(ws);
       console.log(`📟 TTGO déconnecté (${deviceId})`);
@@ -98,7 +117,7 @@ function onConnection(ws, role, deviceId) {
     r.lastType = String.fromCharCode(buf[0]);
     // barres ('B'/'F') : jamais de file d'attente (sinon retard), le reste peut attendre un peu
     const isBars = buf[0] === 0x42 || buf[0] === 0x46;
-    const limit = isBars ? 256 : 32 * 1024;
+    const limit = isBars ? 64 : 32 * 1024;
     for (const client of r.ttgos) {
       // si le TTGO n'arrive pas à suivre, on saute des images plutôt que d'empiler
       if (client.readyState === 1 && client.bufferedAmount < limit) {
