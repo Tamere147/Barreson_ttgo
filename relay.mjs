@@ -168,7 +168,12 @@ export function createRelay({ store, verifyToken, log = console }) {
     if (socket.destroyed) return;
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (!verdict.ok) {
-        // refus explicite : le client lit le code (4001 jeton, 4003 clé)
+        // refus explicite : le client lit le code (4001 jeton, 4003 clé).
+        // La bibliothèque WebSocket de l'écran ne transmet pas le code de fermeture :
+        // on lui envoie aussi un message texte contenant le code, qu'il sait reconnaître.
+        if (role === 'ttgo' && verdict.code === CLOSE_BAD_KEY) {
+          try { ws.send(JSON.stringify({ refus: CLOSE_BAD_KEY, message: 'cle refusee (4003)' })); } catch {}
+        }
         ws.close(verdict.code, verdict.code === CLOSE_BAD_TOKEN ? 'jeton requis' : verdict.code === CLOSE_BAD_KEY ? 'cle refusee' : 'reessayer');
         if (verdict.code !== 1013) log.log(`⛔ ${role === 'ttgo' ? 'Écran' : 'Téléphone'} refusé (${deviceId}) : ${verdict.code}`);
         return;
