@@ -96,9 +96,12 @@ function onConnection(ws, role, deviceId) {
     r.msgs++;
     r.last = Date.now();
     r.lastType = String.fromCharCode(buf[0]);
+    // barres ('B'/'F') : jamais de file d'attente (sinon retard), le reste peut attendre un peu
+    const isBars = buf[0] === 0x42 || buf[0] === 0x46;
+    const limit = isBars ? 256 : 32 * 1024;
     for (const client of r.ttgos) {
       // si le TTGO n'arrive pas à suivre, on saute des images plutôt que d'empiler
-      if (client.readyState === 1 && client.bufferedAmount < 32 * 1024) {
+      if (client.readyState === 1 && client.bufferedAmount < limit) {
         client.send(buf, { binary: true });
         r.relayed++;
       }
