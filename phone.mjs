@@ -10,7 +10,7 @@ const rooms = new Map(); // deviceId -> { ttgos: Set, phones: Set }
 function room(id) {
   let r = rooms.get(id);
   if (!r) {
-    r = { ttgos: new Set(), phones: new Set(), msgs: 0, relayed: 0, last: 0, lastType: '', ttgoConnexions: 0, diag: null, diagAt: 0, crashs: [] };
+    r = { ttgos: new Set(), phones: new Set(), msgs: 0, relayed: 0, last: 0, lastType: '', ttgoConnexions: 0, diag: null, diagAt: 0, crashs: [], tel: null, telAt: 0 };
     rooms.set(id, r);
   }
   return r;
@@ -38,7 +38,9 @@ export function attachPhoneRelay(server) {
         connexionsTtgo: r ? r.ttgoConnexions : 0,
         diagTtgo: r ? r.diag : null,
         diagIlYaSec: r && r.diagAt ? Math.round((Date.now() - r.diagAt) / 1000) : null,
-        demarragesTtgo: r ? r.crashs : []
+        demarragesTtgo: r ? r.crashs : [],
+        statsTelephone: r ? r.tel : null,
+        statsTelephoneIlYaSec: r && r.telAt ? Math.round((Date.now() - r.telAt) / 1000) : null
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body, null, 2));
@@ -115,8 +117,15 @@ function onConnection(ws, role, deviceId) {
     r.msgs++;
     r.last = Date.now();
     r.lastType = String.fromCharCode(buf[0]);
-    // barres ('B'/'F') : jamais de file d'attente (sinon retard), le reste peut attendre un peu
-    const isBars = buf[0] === 0x42 || buf[0] === 0x46;
+    // 'M' : infos du morceau ; l'appli y joint ses stats d'envoi (diagnostic)
+    if (buf[0] === 0x4D) {
+      try {
+        const j = JSON.parse(buf.subarray(1).toString('utf8'));
+        if (j && j.lb) { r.tel = j.lb; r.telAt = Date.now(); }
+      } catch {}
+    }
+    // barres ('B'/'F'/'G') : jamais de file d'attente (sinon retard), le reste peut attendre un peu
+    const isBars = buf[0] === 0x42 || buf[0] === 0x46 || buf[0] === 0x47;
     const limit = isBars ? 64 : 32 * 1024;
     for (const client of r.ttgos) {
       // si le TTGO n'arrive pas à suivre, on saute des images plutôt que d'empiler
