@@ -1,0 +1,79 @@
+// 📱 Relais téléphone -> TTGO (WebSocket)
+// L'appli Android "Barreson Bridge" se connecte sur  /ws/phone?deviceId=<id>
+// Le TTGO se connecte sur                           /ws/ttgo?deviceId=<id>
+// Chaque message binaire du téléphone ('M' morceau, 'C' pochette, 'B' barres)
+// est retransmis tel quel aux TTGO du même deviceId.
+import { WebSocketServer } from 'ws';
+
+const rooms = new Map(); // deviceId -> { ttgos: Set, phones: Set }
+
+function room(id) {
+  let r = rooms.get(id);
+  if (!r) {
+    r = { ttgos: new Set(), phones: new Set() };
+    rooms.set(id, r);
+  }
+  return r;
+}
+
+export function attachPhoneRelay(server) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+  server.on('upgrade', (req, socket, head) => {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { socket.destroy(); return; }
+    const m = url.pathname.match(/^\/ws\/(phone|ttgo)\/?$/);
+    const deviceId = (url.searchParams.get('deviceId') || '').trim().toLowerCase();
+    if (!m || !/^[a-z0-9_-]{4,40}$/.test(deviceId)) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, m[1], deviceId));
+  });
+
+  // Ping toutes les 20 s : garde la connexion ouverte derrière Koyeb et coupe les morts
+  const timer = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      try { ws.ping(); } catch {}
+    }
+  }, 20000);
+  wss.on('close', () => clearInterval(timer));
+
+  console.log('📱 Relais téléphone actif sur /ws/phone et /ws/ttgo');
+}
+
+function onConnection(ws, role, deviceId) {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('error', () => {});
+  const r = room(deviceId);
+
+  if (role === 'ttgo') {
+    r.ttgos.add(ws);
+    console.log(`📟 TTGO connecté (${deviceId}) — ${r.ttgos.size} écran(s)`);
+    ws.on('close', () => {
+      r.ttgos.delete(ws);
+      console.log(`📟 TTGO déconnecté (${deviceId})`);
+    });
+    return;
+  }
+
+  r.phones.add(ws);
+  console.log(`📱 Téléphone connecté (${deviceId})`);
+  ws.on('close', () => {
+    r.phones.delete(ws);
+    console.log(`📱 Téléphone déconnecté (${deviceId})`);
+  });
+  ws.on('message', (data) => {
+    const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    if (buf.length === 0) return;
+    for (const client of r.ttgos) {
+      // si le TTGO n'arrive pas à suivre, on saute des images plutôt que d'empiler
+      if (client.readyState === 1 && client.bufferedAmount < 32 * 1024) {
+        client.send(buf, { binary: true });
+      }
+    }
+  });
+}
