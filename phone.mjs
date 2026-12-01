@@ -10,7 +10,7 @@ const rooms = new Map(); // deviceId -> { ttgos: Set, phones: Set }
 function room(id) {
   let r = rooms.get(id);
   if (!r) {
-    r = { ttgos: new Set(), phones: new Set() };
+    r = { ttgos: new Set(), phones: new Set(), msgs: 0, relayed: 0, last: 0, lastType: '' };
     rooms.set(id, r);
   }
   return r;
@@ -18,6 +18,30 @@ function room(id) {
 
 export function attachPhoneRelay(server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+  // Page de diagnostic : /relay/status?deviceId=<id>
+  const others = server.listeners('request');
+  server.removeAllListeners('request');
+  server.on('request', (req, res) => {
+    if (req.url && req.url.startsWith('/relay/status')) {
+      const u = new URL(req.url, 'http://localhost');
+      const id = (u.searchParams.get('deviceId') || '').trim().toLowerCase();
+      const r = rooms.get(id);
+      const body = {
+        deviceId: id,
+        ttgoConnecte: r ? r.ttgos.size : 0,
+        telephoneConnecte: r ? r.phones.size : 0,
+        messagesRecusDuTel: r ? r.msgs : 0,
+        messagesEnvoyesAuTtgo: r ? r.relayed : 0,
+        dernierMessageIlYaSec: r && r.last ? Math.round((Date.now() - r.last) / 1000) : null,
+        dernierType: r ? r.lastType : ''
+      };
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(body, null, 2));
+      return;
+    }
+    for (const l of others) l.call(server, req, res);
+  });
 
   server.on('upgrade', (req, socket, head) => {
     let url;
@@ -69,10 +93,14 @@ function onConnection(ws, role, deviceId) {
   ws.on('message', (data) => {
     const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
     if (buf.length === 0) return;
+    r.msgs++;
+    r.last = Date.now();
+    r.lastType = String.fromCharCode(buf[0]);
     for (const client of r.ttgos) {
       // si le TTGO n'arrive pas à suivre, on saute des images plutôt que d'empiler
       if (client.readyState === 1 && client.bufferedAmount < 32 * 1024) {
         client.send(buf, { binary: true });
+        r.relayed++;
       }
     }
   });
