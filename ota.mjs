@@ -1,7 +1,6 @@
-// Mises à jour OTA des écrans : routes inchangées pour le TTGO (le firmware en service les appelle),
-// et un canal par autre carte, dans un sous-dossier (le binaire d'une carte ne tourne pas sur l'autre).
-//   TTGO (ESP32)    : /firmware/version.txt,    /firmware/latest.bin     <- firmware/firmware.json
-//   ESP32-S3 (2")   : /firmware/s3/version.txt, /firmware/s3/latest.bin  <- firmware/s3/firmware.json
+// Mises à jour OTA de l'écran (ESP32-S3 2") : un seul firmware, dans firmware/.
+//   /firmware/version.txt,    /firmware/latest.bin     (anciens firmwares)
+//   /firmware/s3/version.txt, /firmware/s3/latest.bin  (firmwares 1.3.3 et plus : même fichier)
 // firmware.json = { "latest": "x.y.z", "filename": "maj.bin" }
 import express from 'express';
 import path from 'node:path';
@@ -31,7 +30,7 @@ export function createOtaRouter(firmwareDir) {
   }
 
   channel('/firmware', firmwareDir);
-  channel('/firmware/s3', path.join(firmwareDir, 's3'));
+  channel('/firmware/s3', firmwareDir);
 
   return router;
 }
