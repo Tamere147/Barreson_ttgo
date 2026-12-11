@@ -10,6 +10,7 @@ import { createOtaRouter } from './ota.mjs';
 import { createRelay } from './relay.mjs';
 import { createAuthRouter } from './auth.mjs';
 import { createDeviceStore, createDevicesRouter } from './devices.mjs';
+import { createCalageRouter } from './calage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,7 +18,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * options :
  *  db           — objet { query(text, params) } (pg.Pool) ou null
  *  jwtSecret    — secret des jetons ; sans db ET jwtSecret, l'API est coupée (503) et le relais est en mode transition
- *  googleClientId, mailer, fetchImpl, firmwareDir, trustProxy, rateLimitMax (essais / 15 min / IP), log
+ *  googleClientId, mailer, fetchImpl, firmwareDir, trustProxy, rateLimitMax (essais / 15 min / IP), log,
+ *  calageLimits (tests : limites de calage.mjs)
  */
 export function createApp(options = {}) {
   const {
@@ -29,6 +31,7 @@ export function createApp(options = {}) {
     firmwareDir = path.join(__dirname, 'firmware'),
     trustProxy = 1,
     rateLimitMax = 10,
+    calageLimits = null,
     log = console
   } = options;
 
@@ -58,13 +61,14 @@ export function createApp(options = {}) {
     const limiter = createRateLimiter({ max: rateLimitMax, windowMs: 15 * 60 * 1000 });
     closers.push(() => limiter.stop());
     const ctx = {
-      db, jwtSecret, googleClientId, mailer, fetchImpl, log, limiter, relay,
+      db, jwtSecret, googleClientId, mailer, fetchImpl, log, limiter, relay, calageLimits,
       onClose: (fn) => closers.push(fn)
     };
     const api = express.Router();
     api.use(express.json({ limit: '16kb' }));
     api.use(createAuthRouter(ctx));
     api.use(createDevicesRouter(ctx));
+    api.use(createCalageRouter(ctx));
     app.use('/api', api);
   } else {
     app.use('/api', (req, res) => sendError(res, 503, 'api_disabled'));

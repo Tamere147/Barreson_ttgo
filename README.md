@@ -11,6 +11,7 @@ téléphone → écran, mises à jour OTA du firmware. Contrat complet : `design
 | `app.mjs` | assemble Express, l'API et le relais (utilisé aussi par les tests) |
 | `auth.mjs` | `/api/auth/*`, `/api/me` |
 | `devices.mjs` | `/api/devices/*` + accès base pour le relais |
+| `calage.mjs` | `/api/calage` : calage précis des paroles partagé PC → téléphone (même compte) |
 | `relay.mjs` | WebSocket `/ws/ttgo`, `/ws/phone`, `/relay/status` |
 | `ota.mjs` | `/firmware/version.txt`, `/firmware/latest.bin` (inchangés) |
 | `security.mjs` | scrypt, JWT HS256, sha256 |
