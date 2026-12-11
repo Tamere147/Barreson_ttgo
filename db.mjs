@@ -27,7 +27,18 @@ export const SCHEMA = [
   )`,
   `create index if not exists devices_owner_idx on devices (owner_id)`,
   // migration douce : version des jetons (incrémentée = toutes les sessions révoquées)
-  `alter table users add column if not exists token_version int not null default 0`
+  `alter table users add column if not exists token_version int not null default 0`,
+  // calage précis des paroles (PC -> téléphone du même compte), voir calage.mjs
+  `create table if not exists lyric_timings (
+    user_id uuid not null references users(id) on delete cascade,
+    song_key text not null,
+    fp text not null,
+    dur_s int not null,
+    data text not null,
+    updated_at timestamptz not null default now(),
+    primary key (user_id, song_key, fp, dur_s)
+  )`,
+  `create index if not exists lyric_timings_user_idx on lyric_timings (user_id, updated_at)`
 ];
 
 /** Pool de connexions à partir de DATABASE_URL. */

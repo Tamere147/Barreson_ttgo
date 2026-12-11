@@ -203,6 +203,7 @@ export function createAuthRouter(ctx) {
     const id = req.user.id;
     await db.query(`update devices set owner_id = null, name = 'Mon écran' where owner_id = $1`, [id]);
     await db.query('delete from reset_codes where user_id = $1', [id]);
+    await db.query('delete from lyric_timings where user_id = $1', [id]);
     await db.query('delete from users where id = $1', [id]);
     res.status(204).end();
   }));
