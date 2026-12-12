@@ -205,6 +205,7 @@ export function createAuthRouter(ctx) {
     await db.query('delete from reset_codes where user_id = $1', [id]);
     await db.query('delete from lyric_timings where user_id = $1', [id]);
     await db.query('delete from users where id = $1', [id]);
+    ctx.lecture?.forget(id);                    // morceau en lecture sur le PC (en mémoire)
     res.status(204).end();
   }));
 

@@ -12,6 +12,7 @@ téléphone → écran, mises à jour OTA du firmware. Contrat complet : `design
 | `auth.mjs` | `/api/auth/*`, `/api/me` |
 | `devices.mjs` | `/api/devices/*` + accès base pour le relais |
 | `calage.mjs` | `/api/calage` : calage précis des paroles partagé PC → téléphone (même compte) |
+| `lecture.mjs` | `/api/lecture` : morceau en lecture sur le PC, montré par le téléphone (même compte, en mémoire, 45 s) |
 | `relay.mjs` | WebSocket `/ws/ttgo`, `/ws/phone`, `/relay/status` |
 | `ota.mjs` | `/firmware/version.txt`, `/firmware/latest.bin` (inchangés) |
 | `security.mjs` | scrypt, JWT HS256, sha256 |

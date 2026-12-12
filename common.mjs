@@ -36,7 +36,8 @@ export const MESSAGES = {
   device_offline: "L'écran n'est pas connecté. Vérifie qu'il est allumé et relié au Wi-Fi (le QR doit être affiché), puis réessaie.",
   device_not_found: 'Écran introuvable.',
   bad_name: 'Nom invalide (1 à 40 caractères).',
-  bad_calage: 'Calage des paroles invalide.'
+  bad_calage: 'Calage des paroles invalide.',
+  bad_lecture: 'Morceau en lecture invalide.'
 };
 
 export function apiError(status, code, message) {
