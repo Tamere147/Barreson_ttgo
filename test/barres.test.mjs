@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer, signup } from './helpers.mjs';
 import { createApp } from '../app.mjs';
 import { memoryDb, JWT_SECRET } from './helpers.mjs';
-import { validateBarres } from '../barres.mjs';
+import { validateBarres, BARRES_LIMITS } from '../barres.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const fx = (n) => fs.readFileSync(path.join(HERE, 'fixtures', n + '.brm'));
@@ -148,7 +148,7 @@ describe('barres partagées (API)', () => {
     }
     let r = await raw(srv, 'PUT', `/api/barres/${KEY}?dur=60000`, { token: a.token, body: '{"a":1}', type: 'application/json' });
     assert.equal(r.status, 400);
-    r = await raw(srv, 'PUT', `/api/barres/${KEY}?dur=60000`, { token: a.token, body: Buffer.alloc(40_001, 1) });
+    r = await raw(srv, 'PUT', `/api/barres/${KEY}?dur=60000`, { token: a.token, body: Buffer.alloc(BARRES_LIMITS.maxBytes + 1, 1) });
     assert.equal(r.status, 413);
     r = await raw(srv, 'GET', '/api/barres/PAS-UNE-CLE?dur=60000', { token: a.token });
     assert.equal(r.status, 400);

@@ -26,7 +26,7 @@ import { apiError, asyncRoute, createRateLimiter, sendError } from './common.mjs
 import { requireUser } from './auth.mjs';
 
 export const BARRES_LIMITS = {
-  maxBytes: 40_000,             // un morceau (le PC vise ~25-35 Ko pour 4 min)
+  maxBytes: 48_000,             // un morceau (le PC vise ~30-43 Ko pour 4 min)
   minDurMs: 30_000,
   maxDurMs: 1_200_000,
   minCoverage: 0.5,             // part du morceau entendue (flux 'b')
