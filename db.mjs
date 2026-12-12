@@ -38,7 +38,23 @@ export const SCHEMA = [
     updated_at timestamptz not null default now(),
     primary key (user_id, song_key, fp, dur_s)
   )`,
-  `create index if not exists lyric_timings_user_idx on lyric_timings (user_id, updated_at)`
+  `create index if not exists lyric_timings_user_idx on lyric_timings (user_id, updated_at)`,
+  // [barres-mémoire] barres de chaque morceau, partagées entre comptes (voir barres.mjs) ; l'envoyeur ne sert qu'aux
+  // plafonds par compte (compte effacé : les barres restent, sans envoyeur)
+  `create table if not exists song_bars (
+    song_key text not null,
+    dur_s int not null,
+    data bytea not null,
+    size int not null,
+    listens int not null,
+    coverage int not null,
+    uploader uuid references users(id) on delete set null,
+    updated_at timestamptz not null default now(),
+    used_at timestamptz not null default now(),
+    primary key (song_key, dur_s)
+  )`,
+  `create index if not exists song_bars_uploader_idx on song_bars (uploader, updated_at)`,
+  `create index if not exists song_bars_used_idx on song_bars (used_at)`
 ];
 
 /** Pool de connexions à partir de DATABASE_URL. */

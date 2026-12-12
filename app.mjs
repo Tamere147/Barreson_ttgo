@@ -11,6 +11,7 @@ import { createRelay } from './relay.mjs';
 import { createAuthRouter } from './auth.mjs';
 import { createDeviceStore, createDevicesRouter } from './devices.mjs';
 import { createCalageRouter } from './calage.mjs';
+import { createBarresRouter } from './barres.mjs';   // [barres-mémoire]
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  *  db           — objet { query(text, params) } (pg.Pool) ou null
  *  jwtSecret    — secret des jetons ; sans db ET jwtSecret, l'API est coupée (503) et le relais est en mode transition
  *  googleClientId, mailer, fetchImpl, firmwareDir, trustProxy, rateLimitMax (essais / 15 min / IP), log,
- *  calageLimits (tests : limites de calage.mjs)
+ *  calageLimits (tests : limites de calage.mjs), barresLimits (tests : limites de barres.mjs)
  */
 export function createApp(options = {}) {
   const {
@@ -32,6 +33,7 @@ export function createApp(options = {}) {
     trustProxy = 1,
     rateLimitMax = 10,
     calageLimits = null,
+    barresLimits = null,   // [barres-mémoire]
     log = console
   } = options;
 
@@ -61,7 +63,7 @@ export function createApp(options = {}) {
     const limiter = createRateLimiter({ max: rateLimitMax, windowMs: 15 * 60 * 1000 });
     closers.push(() => limiter.stop());
     const ctx = {
-      db, jwtSecret, googleClientId, mailer, fetchImpl, log, limiter, relay, calageLimits,
+      db, jwtSecret, googleClientId, mailer, fetchImpl, log, limiter, relay, calageLimits, barresLimits,
       onClose: (fn) => closers.push(fn)
     };
     const api = express.Router();
@@ -69,6 +71,7 @@ export function createApp(options = {}) {
     api.use(createAuthRouter(ctx));
     api.use(createDevicesRouter(ctx));
     api.use(createCalageRouter(ctx));
+    api.use(createBarresRouter(ctx));   // [barres-mémoire] corps binaire (son propre analyseur, 40 Ko)
     app.use('/api', api);
   } else {
     app.use('/api', (req, res) => sendError(res, 503, 'api_disabled'));
