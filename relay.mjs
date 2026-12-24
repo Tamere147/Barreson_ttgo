@@ -14,7 +14,7 @@
 import { WebSocketServer } from 'ws';
 import { sha256Hex, safeEqual } from './security.mjs';
 import { normalizeDeviceKey } from './common.mjs';
-import { configPacket, parseAffichage, supportsPages } from './affichage.mjs';
+import { configPacket, pageCount, parseAffichage } from './affichage.mjs';
 
 const MAX_SOCKETS_PER_ROLE = 8;                 // par écran : au-delà on ferme la plus ancienne
 const ROOM_IDLE_MS = 24 * 3600 * 1000;          // salle oubliée après 24 h sans activité
@@ -275,11 +275,15 @@ export function createRelay({ store, verifyToken, log = console }) {
     });
   }
 
-  /** Paquet du serveur aux écrans connectés qui le comprennent ; renvoie leur nombre. */
-  function sendToScreens(id, packet) {
+  /**
+   * Paquet du serveur aux écrans connectés qui le comprennent ; renvoie leur nombre.
+   * packetFor(version) : le paquet pour un écran de cette version, ou null.
+   */
+  function sendToScreens(id, packetFor) {
     let n = 0;
     for (const ws of rooms.get(id)?.ttgos ?? []) {
-      if (ws.readyState !== 1 || !supportsPages(ws.version)) continue;
+      const packet = ws.readyState === 1 && pageCount(ws.version) > 0 ? packetFor(ws.version) : null;
+      if (!packet) continue;
       ws.send(packet, { binary: true });
       n++;
     }
@@ -295,7 +299,9 @@ export function createRelay({ store, verifyToken, log = console }) {
     if (!store || !r || r.ttgos.size === 0) return Promise.resolve();
     r.push = (r.push ?? Promise.resolve()).then(async () => {
       const dev = await store.get(id);
-      if (dev) sendToScreens(id, configPacket(!!dev.owner_id, parseAffichage(dev.affichage)));
+      if (!dev) return;
+      const cfg = parseAffichage(dev.affichage);
+      sendToScreens(id, (version) => configPacket(!!dev.owner_id, cfg, version));
     }).catch((err) => log.warn(`⚠️ Relais : réglage des pages non envoyé (${err.code || err.message})`));
     return r.push;
   }

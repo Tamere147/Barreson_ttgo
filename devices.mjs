@@ -159,9 +159,9 @@ export function createDevicesRouter(ctx) {
   // Montrer une page maintenant, ou redémarrer pour se mettre à jour
   router.post('/devices/:id/commande', auth, asyncRoute(async (req, res) => {
     const dev = await ownedDevice(req);
-    const packet = commandPacket(req.body);
+    const packetFor = commandPacket(req.body);
     if (!relay.isOnline(dev.id)) throw apiError(503, 'screen_offline');
-    if (relay.sendToScreens(dev.id, packet) === 0) throw apiError(409, 'screen_too_old');
+    if (relay.sendToScreens(dev.id, packetFor) === 0) throw apiError(409, 'screen_too_old');
     res.status(204).end();
   }));
 
