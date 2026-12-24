@@ -4,6 +4,9 @@
 // Chaque message du téléphone ('M' morceau, 'C' pochette, 'B'/'F'/'G' barres…) est retransmis
 // tel quel aux écrans du même code. Les messages texte de l'écran sont son diagnostic (JSON).
 //
+// Le serveur envoie aussi à l'écran les pages choisies dans l'appli (paquet 'D', affichage.mjs) ; lui seul :
+// un 'D' venant d'un téléphone est ignoré.
+//
 // Sécurité (voir design/BACKEND.md §6) :
 // - écran lié à un compte : clé obligatoire et correcte (sinon close 4003) ; téléphone avec jeton du propriétaire (sinon 4001) ;
 // - écran non lié : accepté comme avant (transition), la clé éventuelle est enregistrée/remplacée.
@@ -11,6 +14,7 @@
 import { WebSocketServer } from 'ws';
 import { sha256Hex, safeEqual } from './security.mjs';
 import { normalizeDeviceKey } from './common.mjs';
+import { configPacket, parseAffichage, supportsPages } from './affichage.mjs';
 
 const MAX_SOCKETS_PER_ROLE = 8;                 // par écran : au-delà on ferme la plus ancienne
 const ROOM_IDLE_MS = 24 * 3600 * 1000;          // salle oubliée après 24 h sans activité
@@ -205,6 +209,7 @@ export function createRelay({ store, verifyToken, log = console }) {
       addCapped(r.ttgos, ws);
       r.ttgoConnexions++;
       log.log(`📟 TTGO connecté (${deviceId}) — ${r.ttgos.size} écran(s)`);
+      pushConfig(deviceId);
       // 🩺 rapport de l'écran (texte JSON) : version, RAM, cause du dernier redémarrage, plantage
       ws.on('message', (data, isBinary) => {
         if (isBinary) return;
@@ -224,6 +229,7 @@ export function createRelay({ store, verifyToken, log = console }) {
         if (store && v && v !== ws.version) {
           ws.version = v;
           store.touch(deviceId, v).catch(() => {});
+          pushConfig(deviceId);
         }
       });
       ws.on('close', () => {
@@ -245,7 +251,7 @@ export function createRelay({ store, verifyToken, log = console }) {
     });
     ws.on('message', (data) => {
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-      if (buf.length === 0) return;
+      if (buf.length === 0 || buf[0] === 0x44) return;
       r.msgs++;
       r.last = Date.now();
       r.lastType = String.fromCharCode(buf[0]);
@@ -267,6 +273,31 @@ export function createRelay({ store, verifyToken, log = console }) {
         }
       }
     });
+  }
+
+  /** Paquet du serveur aux écrans connectés qui le comprennent ; renvoie leur nombre. */
+  function sendToScreens(id, packet) {
+    let n = 0;
+    for (const ws of rooms.get(id)?.ttgos ?? []) {
+      if (ws.readyState !== 1 || !supportsPages(ws.version)) continue;
+      ws.send(packet, { binary: true });
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * Envoie à l'écran s'il est lié à un compte et ses pages (relus en base). L'un après l'autre pour un même écran :
+   * le dernier envoi porte toujours le dernier réglage. Ne rejette jamais.
+   */
+  function pushConfig(id) {
+    const r = rooms.get(id);
+    if (!store || !r || r.ttgos.size === 0) return Promise.resolve();
+    r.push = (r.push ?? Promise.resolve()).then(async () => {
+      const dev = await store.get(id);
+      if (dev) sendToScreens(id, configPacket(!!dev.owner_id, parseAffichage(dev.affichage)));
+    }).catch((err) => log.warn(`⚠️ Relais : réglage des pages non envoyé (${err.code || err.message})`));
+    return r.push;
   }
 
   /** Après association : ferme les téléphones d'autres comptes et les écrans à l'ancienne clé. */
@@ -317,6 +348,8 @@ export function createRelay({ store, verifyToken, log = console }) {
     hasScreenWithKey,
     onDeviceClaimed,
     onTokensRevoked,
+    sendToScreens,
+    pushConfig,
     close() {
       clearInterval(pingTimer);
       clearInterval(sweepTimer);

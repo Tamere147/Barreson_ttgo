@@ -37,7 +37,10 @@ export const MESSAGES = {
   device_not_found: 'Écran introuvable.',
   bad_name: 'Nom invalide (1 à 40 caractères).',
   bad_calage: 'Calage des paroles invalide.',
-  bad_lecture: 'Morceau en lecture invalide.'
+  bad_lecture: 'Morceau en lecture invalide.',
+  bad_affichage: "Réglage d'affichage invalide.",
+  screen_offline: "L'écran est hors ligne.",
+  screen_too_old: "Cet écran doit d'abord se mettre à jour : débranche-le, puis rebranche-le."
 };
 
 export function apiError(status, code, message) {

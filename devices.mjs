@@ -5,6 +5,7 @@ import {
 } from './common.mjs';
 import { sha256Hex, safeEqual } from './security.mjs';
 import { requireUser } from './auth.mjs';
+import { validateAffichage, commandPacket, parseAffichage, publicAffichage, withRevision } from './affichage.mjs';
 
 const DEFAULT_NAME = 'Mon écran';
 // une nouvelle clé ne remplace l'ancienne que si celle-ci n'a pas été vue depuis ce délai
@@ -14,7 +15,7 @@ export const KEY_REPLACE_DELAY_MS = 10 * 60 * 1000;
 export function createDeviceStore(db) {
   return {
     async get(id) {
-      const { rows } = await db.query('select id, key_hash, owner_id, last_seen from devices where id = $1', [id]);
+      const { rows } = await db.query('select id, key_hash, owner_id, last_seen, affichage from devices where id = $1', [id]);
       return rows[0] || null;
     },
     /** Premier contact : enregistre la clé (ne fait rien si l'écran existe déjà). */
@@ -66,7 +67,8 @@ export function createDevicesRouter(ctx) {
     name: row.name,
     online: relay.isOnline(row.id),
     version: row.version ?? null,
-    lastSeen: iso(row.last_seen)
+    lastSeen: iso(row.last_seen),
+    affichage: publicAffichage(parseAffichage(row.affichage))
   });
 
   // Écran du compte connecté, sinon 404 (on ne révèle pas l'existence des écrans des autres)
@@ -115,6 +117,7 @@ export function createDevicesRouter(ctx) {
     if (!row) throw apiError(409, 'owned_by_other');
     // l'écran est désormais protégé : on coupe les connexions non autorisées
     relay.onDeviceClaimed(code, req.user.id, row.key_hash);
+    relay.pushConfig(code);                     // l'écran quitte son QR
     res.json({ device: toJson(row) });
   }));
 
@@ -133,9 +136,32 @@ export function createDevicesRouter(ctx) {
   router.delete('/devices/:id', auth, asyncRoute(async (req, res) => {
     const dev = await ownedDevice(req);
     await db.query(
-      'update devices set owner_id = null, name = $1 where id = $2 and owner_id = $3',
+      'update devices set owner_id = null, name = $1, affichage = null where id = $2 and owner_id = $3',
       [DEFAULT_NAME, dev.id, req.user.id]
     );
+    relay.pushConfig(dev.id);                   // l'écran remontre son QR
+    res.status(204).end();
+  }));
+
+  // Pages affichées (affichage.mjs) : gardées par écran, appliquées tout de suite ou à sa prochaine connexion
+  router.put('/devices/:id/affichage', auth, asyncRoute(async (req, res) => {
+    const dev = await ownedDevice(req);
+    const cfg = withRevision(validateAffichage(req.body), parseAffichage(dev.affichage));
+    const { rows: [row] } = await db.query(
+      'update devices set affichage = $1 where id = $2 and owner_id = $3 returning *',
+      [JSON.stringify(cfg), dev.id, req.user.id]
+    );
+    if (!row) throw apiError(404, 'device_not_found');
+    await relay.pushConfig(dev.id);
+    res.json({ device: toJson(row) });
+  }));
+
+  // Montrer une page maintenant, ou redémarrer pour se mettre à jour
+  router.post('/devices/:id/commande', auth, asyncRoute(async (req, res) => {
+    const dev = await ownedDevice(req);
+    const packet = commandPacket(req.body);
+    if (!relay.isOnline(dev.id)) throw apiError(503, 'screen_offline');
+    if (relay.sendToScreens(dev.id, packet) === 0) throw apiError(409, 'screen_too_old');
     res.status(204).end();
   }));
 

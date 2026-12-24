@@ -201,11 +201,14 @@ export function createAuthRouter(ctx) {
   // Suppression du compte : ses écrans redeviennent non liés
   router.delete('/me', auth, asyncRoute(async (req, res) => {
     const id = req.user.id;
-    await db.query(`update devices set owner_id = null, name = 'Mon écran' where owner_id = $1`, [id]);
+    const { rows: freed } = await db.query(
+      `update devices set owner_id = null, name = 'Mon écran', affichage = null where owner_id = $1 returning id`, [id]
+    );
     await db.query('delete from reset_codes where user_id = $1', [id]);
     await db.query('delete from lyric_timings where user_id = $1', [id]);
     await db.query('delete from users where id = $1', [id]);
     ctx.lecture?.forget(id);                    // morceau en lecture sur le PC (en mémoire)
+    for (const d of freed) ctx.relay?.pushConfig(d.id);   // ils remontrent leur QR
     res.status(204).end();
   }));
 

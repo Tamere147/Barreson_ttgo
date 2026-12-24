@@ -28,6 +28,8 @@ export const SCHEMA = [
   `create index if not exists devices_owner_idx on devices (owner_id)`,
   // migration douce : version des jetons (incrémentée = toutes les sessions révoquées)
   `alter table users add column if not exists token_version int not null default 0`,
+  // pages affichées, choisies dans l'appli (JSON), voir affichage.mjs
+  `alter table devices add column if not exists affichage text`,
   // calage précis des paroles (PC -> téléphone du même compte), voir calage.mjs
   `create table if not exists lyric_timings (
     user_id uuid not null references users(id) on delete cascade,

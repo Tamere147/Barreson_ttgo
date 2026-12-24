@@ -11,6 +11,7 @@ téléphone → écran, mises à jour OTA du firmware. Contrat complet : `design
 | `app.mjs` | assemble Express, l'API et le relais (utilisé aussi par les tests) |
 | `auth.mjs` | `/api/auth/*`, `/api/me` |
 | `devices.mjs` | `/api/devices/*` + accès base pour le relais |
+| `affichage.mjs` | pages affichées par chaque écran, choisies dans l'appli (`PUT /api/devices/:id/affichage`, `POST …/commande`) et envoyées par le relais (paquet `D`, firmware 1.4.7+) |
 | `calage.mjs` | `/api/calage` : calage précis des paroles partagé PC → téléphone (même compte) |
 | `lecture.mjs` | `/api/lecture` : morceau en lecture sur le PC, montré par le téléphone (même compte, en mémoire, 45 s) |
 | `relay.mjs` | WebSocket `/ws/ttgo`, `/ws/phone`, `/relay/status` |

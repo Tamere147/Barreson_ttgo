@@ -74,6 +74,8 @@ export async function startServer(options = {}) {
       return new Promise((resolve) => {
         const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, { headers });
         sockets.add(ws);
+        ws.received = [];                      // paquets binaires reçus depuis l'ouverture (tableaux d'octets)
+        ws.on('message', (d, isBinary) => { if (isBinary) ws.received.push([...Buffer.from(d)]); });
         let done = false;
         const finish = (code) => { if (!done) { done = true; resolve({ ws, code }); } };
         ws.on('open', () => setTimeout(() => finish(null), 150));
